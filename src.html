@@ -302,7 +302,7 @@ function tv(){
 // ================= TELEFON =================
 function cam(code){
   show('start',true);
-  var stream=null,facing='environment',sig=null,pc=null,ice,sid=null,sender=null,dst,retry,lost,lock=null,running=false,alt=false;
+  var stream=null,facing='environment',sig=null,pc=null,ice,sid=null,sender=null,dst,retry,lost,lock=null,running=false,alt=false,fails=0;
   $('num').value=code||load('autko-last')||'';
   function err(t){$('err').textContent=t;}
   function state(t,ok){$('cst').textContent=t;$('cst').className=ok?'ok':'';}
@@ -334,6 +334,8 @@ function cam(code){
       quiet(sender.setParameters(p));
     }catch(x){}
   }
+  // Od Androida 17 Chrome bez tego uprawnienia po cichu nie widzi sieci domowej.
+  var blocked='Telewizor odpowiada, ale telefon nie może się z nim połączyć. W Ustawieniach telefonu wejdź w Aplikacje, Chrome, Uprawnienia i zezwól na „Urządzenia w pobliżu”. Wyłącz też VPN.';
   function drop(){
     clearTimeout(retry);clearTimeout(lost);lost=null;
     if(pc){pc.onicecandidate=pc.oniceconnectionstatechange=null;pc.close();}
@@ -355,15 +357,15 @@ function cam(code){
     my.onicecandidate=function(e){if(e.candidate)sig.send('CANDIDATE',dst,media(id,{candidate:e.candidate}));};
     my.oniceconnectionstatechange=function(){
       var s=my.iceConnectionState;
-      if(s==='connected'||s==='completed'){clearTimeout(retry);clearTimeout(lost);lost=null;tune();state('Obraz idzie na telewizor',true);}
-      else if(s==='failed'){state('Nie udało się połączyć z telewizorem, próbuję ponownie…');retry=setTimeout(call,1000);}
+      if(s==='connected'||s==='completed'){clearTimeout(retry);clearTimeout(lost);lost=null;fails=0;tune();state('Obraz idzie na telewizor',true);}
+      else if(s==='failed'){fails++;state(blocked);retry=setTimeout(call,1000);}
       else if(s==='disconnected'&&!lost){state('Słaby zasięg, łączę ponownie…');lost=setTimeout(call,2500);}
     };
     my.createOffer().then(function(o){return my.setLocalDescription(o);}).then(function(){
       if(pc===my)sig.send('OFFER',dst,media(id,{sdp:my.localDescription}));
     }).catch(function(e){state('Błąd połączenia: '+e.message);});
     // co druga nieudana próba idzie z innym kodekiem
-    retry=setTimeout(function(){if(my.remoteDescription)alt=!alt;call();},20000);
+    retry=setTimeout(function(){if(my.remoteDescription){alt=!alt;fails++;}call();},20000);
   }
   function msg(m){
     var p=m.payload||{};
@@ -372,7 +374,7 @@ function cam(code){
     if(p.connectionId==='mc_codec'){if(m.src===dst&&running){alt=!alt;state('Telewizor nie pokazał obrazu, próbuję z innym kodekiem…');call();}return;}
     if(p.connectionId!==sid||!pc)return;
     if(m.type==='ANSWER'&&pc.signalingState==='have-local-offer'){
-      state('Telewizor odpowiedział, łączę…');
+      state(fails?blocked:'Telewizor odpowiedział, łączę…');
       if(/m=video 0 /.test(p.sdp.sdp)){alt=!alt;state('Telewizor odrzucił kodek, próbuję z innym…');clearTimeout(retry);retry=setTimeout(call,1000);return;}
       var i=ice;quiet(pc.setRemoteDescription(new RTCSessionDescription(p.sdp)).then(i.flush));
     }else if(m.type==='CANDIDATE'&&p.candidate)ice.add(p.candidate);
