@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#14181c">
+<title>Kamera na autku</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#14181c;color:#f3f5f6;font-family:Roboto,"Samsung One","Segoe UI",Arial,sans-serif;-webkit-tap-highlight-color:transparent}
+.hide{display:none!important}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:0;border-radius:12px;background:#2b333a;padding:12px 16px;min-height:48px}
+button:focus,input:focus,select:focus,a:focus{outline:3px solid #fff;outline-offset:2px}
+button.main{background:#ff6a1f;color:#14181c;font-weight:700}
+a{color:#ff9a63}
+
+/* telewizor */
+#tv video{position:fixed;top:0;left:0;width:100%;height:100%;object-fit:contain;background:#000}
+#tv video.rot{transform:rotate(180deg)}
+#pair{position:fixed;top:0;left:0;width:100%;height:100%;background:#14181c;display:flex;align-items:center;justify-content:center;padding:4vw}
+#pair .txt{flex:1;max-width:46vw;margin-right:5vw}
+#pair h1{font-size:4vw;line-height:1.15;margin:0 0 2vw}
+#pair p{font-size:1.9vw;line-height:1.45;margin:0 0 1.4vw;color:#c3cbd1}
+#code{font-size:8vw;line-height:1.1;font-weight:700;color:#ff6a1f;white-space:nowrap;font-variant-numeric:tabular-nums}
+#qr{background:#fff;width:27vw;height:27vw;padding:1.6vw;border-radius:1vw}
+#qr svg{display:block;width:100%;height:100%}
+#tvstate{color:#f3f5f6!important}
+#warn{position:fixed;left:0;right:0;top:0;padding:1.2vw;background:#d92b2b;color:#fff;font-size:2.2vw;font-weight:700;text-align:center}
+#tvbar{position:fixed;right:2vw;bottom:2vw}
+#tvbar button{font-size:1.5vw;margin-left:.8vw;background:rgba(43,51,58,.9)}
+#stats{position:fixed;left:2vw;bottom:2vw;background:rgba(0,0,0,.7);padding:.8vw 1.2vw;border-radius:.6vw;font-size:1.4vw;font-variant-numeric:tabular-nums}
+@media (max-width:700px) and (orientation:portrait){
+ #pair{flex-direction:column}#pair .txt{max-width:none;margin:0 0 6vw;flex:none}
+ #pair h1{font-size:7vw}#pair p{font-size:4.2vw}#code{font-size:17vw}#qr{width:60vw;height:60vw}
+ #tvbar button{font-size:15px}#warn{font-size:17px}#stats{font-size:13px;bottom:80px}
+}
+
+/* telefon */
+#start{max-width:440px;margin:0 auto;padding:32px 20px;font-size:17px;line-height:1.5}
+#start h1{font-size:28px;line-height:1.2;margin:0 0 12px}
+#start label{display:block;margin:24px 0 8px;font-weight:700}
+#num{width:100%;background:#0c0f12;border:2px solid #4a555e;border-radius:12px;padding:12px;font-size:36px;text-align:center;letter-spacing:6px}
+#start .main{width:100%;margin:16px 0;font-size:19px;min-height:60px}
+#err{color:#ffb4a6;min-height:1.5em}
+#live video{position:fixed;top:0;left:0;width:100%;height:100%;object-fit:contain;background:#000}
+#cst{position:fixed;top:12px;left:12px;right:12px;padding:12px 16px;border-radius:12px;background:#5a4300;font-size:17px;font-weight:700}
+#cst.ok{background:#0d5c36}
+#bar{position:fixed;left:12px;right:12px;bottom:12px;display:flex;flex-wrap:wrap;margin:-4px}
+#bar>*{flex:1 1 auto;margin:4px}
+#bar select{background:#2b333a;border:0;border-radius:12px;padding:12px;min-height:48px}
+#dim{position:fixed;top:0;left:0;width:100%;height:100%;background:#000;color:#59636b;display:flex;align-items:center;justify-content:center;text-align:center;padding:20px}
+</style>
+</head>
+<body>
+
+<div id="tv" class="hide">
+  <video id="out" autoplay muted playsinline></video>
+  <div id="pair">
+    <div class="txt">
+      <h1>Zeskanuj kod telefonem z autka</h1>
+      <p>Albo otwórz na nim tę samą stronę i wpisz:</p>
+      <div id="code">------</div>
+      <p id="tvstate">Łączę z serwerem parowania…</p>
+    </div>
+    <div id="qr"></div>
+  </div>
+  <div id="warn" class="hide">Zatrzymaj autko: obraz stoi</div>
+  <div id="stats" class="hide"></div>
+  <div id="tvbar" class="hide">
+    <button id="bstat">Pomiary</button><button id="brot">Obróć obraz</button><button id="bfull">Pełny ekran</button>
+  </div>
+</div>
+
+<div id="start" class="hide">
+  <h1>Ten telefon będzie kamerą</h1>
+  <div>Otwórz tę stronę też na telewizorze. Pokaże się tam kod.</div>
+  <label for="num">Kod z telewizora</label>
+  <input id="num" inputmode="numeric" maxlength="7" autocomplete="off" placeholder="000 000">
+  <button id="go" class="main">Włącz kamerę</button>
+  <div id="err" role="alert"></div>
+  <a href="#tv" id="astv">Pokaż podgląd na tym ekranie</a>
+</div>
+
+<div id="live" class="hide">
+  <video id="self" autoplay muted playsinline></video>
+  <div id="cst" role="status"></div>
+  <div id="bar">
+    <select id="qual" aria-label="Jakość obrazu">
+      <option value="480">480p, najlżej</option>
+      <option value="720" selected>720p</option>
+      <option value="1080">1080p</option>
+    </select>
+    <select id="codec" aria-label="Kodek">
+      <option value="">Kodek: auto</option>
+      <option value="h264">Kodek: H.264</option>
+    </select>
+    <button id="flip">Zmień kamerę</button>
+    <button id="bdim">Wygaś ekran</button>
+    <button id="stop">Zakończ</button>
+  </div>
+  <div id="dim" class="hide">Kamera działa. Dotknij, aby wrócić.</div>
+</div>
+
+<script>/*QRLIB*/</script>
+<script>
+// Kod w ES5, bo przeglądarki w telewizorach Samsung bywają stare (2020: Chromium 69).
+(function(){
+'use strict';
+var SERVER='wss://0.peerjs.com/peerjs'; // publiczny serwer PeerJS: tylko parowanie, obraz przez niego nie idzie
+var PREFIX='autko-tv-';
+var ICE={iceServers:[{urls:'stun:stun.l.google.com:19302'}]};
+function $(id){return document.getElementById(id);}
+function show(id,on){$(id).classList[on?'remove':'add']('hide');}
+function digits(n){
+  var a=new Uint8Array(n*4),s='',i;crypto.getRandomValues(a);
+  for(i=0;i<a.length&&s.length<n;i++)if(a[i]<250)s+=a[i]%10;
+  while(s.length<n)s+='0';return s;
+}
+function load(k){try{return localStorage.getItem(k);}catch(e){return null;}}
+function save(k,v){try{localStorage.setItem(k,v);}catch(e){}}
+function quiet(p){if(p&&p.catch)p.catch(function(){});}
+
+// ---- parowanie: minimalny klient protokołu PeerServer ----
+function Signal(id,token,h){
+  var ws,beat,wait=1000,closed=false,self={ready:false};
+  function open(){
+    var taken=false;
+    ws=new WebSocket(SERVER+'?key=peerjs&id='+id+'&token='+token+'&version=1.5.4');
+    ws.onopen=function(){
+      wait=1000;self.ready=true;
+      beat=setInterval(function(){self.raw({type:'HEARTBEAT'});},5000);
+      h.open();
+    };
+    ws.onmessage=function(e){
+      var m;try{m=JSON.parse(e.data);}catch(x){return;}
+      if(m.type==='ID-TAKEN'){taken=true;closed=true;h.taken&&h.taken();}
+      else if(m.type==='OFFER'||m.type==='ANSWER'||m.type==='CANDIDATE'||m.type==='EXPIRE')h.msg(m);
+    };
+    ws.onclose=function(){
+      clearInterval(beat);self.ready=false;
+      if(closed)return;
+      h.down();setTimeout(function(){if(!closed)open();},wait);wait=Math.min(wait*2,15000);
+    };
+  }
+  self.raw=function(o){if(ws&&ws.readyState===1)ws.send(JSON.stringify(o));};
+  self.send=function(type,dst,payload){self.raw({type:type,dst:dst,payload:payload});};
+  self.close=function(){closed=true;if(ws)ws.close();};
+  open();return self;
+}
+
+// Serwer PeerJS rozłącza klientów, których wiadomości nie mają tych pól.
+function media(id,o){o.type='media';o.connectionId=id;return o;}
+
+// Kandydaci ICE mogą dojść przed opisem sesji, więc czekają w kolejce.
+function Ice(pc){
+  var q=[],ok=false;
+  function add(c){quiet(pc.addIceCandidate(new RTCIceCandidate(c)));}
+  return {add:function(c){ok?add(c):q.push(c);},flush:function(){ok=true;q.forEach(add);q=[];}};
+}
+
+// ================= TELEWIZOR =================
+function tv(){
+  show('tv',true);
+  var out=$('out');
+  if(!window.RTCPeerConnection||!window.WebSocket){
+    $('code').textContent='';show('qr',false);
+    document.querySelector('#pair h1').textContent='Ta przeglądarka nie odbierze obrazu';
+    document.querySelector('#pair p').textContent='Nie ma w niej WebRTC. W telewizorach Samsung działa to od modeli z 2020 roku, a w 2019 częściowo.';
+    $('tvstate').textContent=navigator.userAgent;
+    return;
+  }
+  var sig,pc=null,ice,sid=null,early={},live=false,last=-1,lastAt=0,prev=null,hello=false;
+  function state(t){$('tvstate').textContent=t;}
+  function connect(fresh){
+    var code=load('autko-code'),token=load('autko-token');
+    if(fresh||!/^\d{6}$/.test(code||'')||!token){
+      code=digits(6);token=digits(16);save('autko-code',code);save('autko-token',token);
+    }
+    $('code').textContent=code.slice(0,3)+' '+code.slice(3);
+    var q=qrcode(0,'M');q.addData(location.href.split('#')[0]+'#'+code);q.make();
+    $('qr').innerHTML=q.createSvgTag({cellSize:4,margin:0,scalable:true});
+    sig=Signal(PREFIX+code,token,{
+      open:function(){
+        if(!live)state('Czekam na telefon');
+        // po odświeżeniu strony na TV telefon od razu dzwoni ponownie
+        var cam=load('autko-cam');
+        if(cam&&!pc&&!hello){hello=true;sig.send('CANDIDATE',cam,media('mc_hello',{candidate:{candidate:'',sdpMid:'0',sdpMLineIndex:0}}));}
+      },
+      down:function(){state('Brak połączenia z serwerem parowania. Próbuję ponownie…');},
+      taken:function(){connect(true);},
+      msg:function(m){
+        var p=m.payload||{};
+        if(m.type==='OFFER')offer(m.src,p);
+        else if(m.type==='CANDIDATE'){
+          if(!p.candidate)return;
+          if(p.connectionId===sid&&ice)ice.add(p.candidate);
+          else (early[p.connectionId]=early[p.connectionId]||[]).push(p.candidate);
+        }
+      }
+    });
+  }
+  function offer(src,p){
+    if(!p.sdp)return;
+    if(pc){pc.onicecandidate=pc.ontrack=pc.oniceconnectionstatechange=null;pc.close();}
+    var my=pc=new RTCPeerConnection(ICE),mine=ice=Ice(my);
+    sid=p.connectionId;prev=null;save('autko-cam',src);
+    (early[sid]||[]).forEach(mine.add);early={};
+    state('Telefon znaleziony, łączę…');
+    my.onicecandidate=function(e){if(e.candidate)sig.send('CANDIDATE',src,media(p.connectionId,{candidate:e.candidate}));};
+    my.ontrack=function(e){
+      var r=e.receiver;
+      // najmniejszy możliwy bufor odtwarzania
+      try{if('playoutDelayHint' in r)r.playoutDelayHint=0;}catch(x){}
+      try{if('jitterBufferTarget' in r)r.jitterBufferTarget=0;}catch(x){}
+      out.srcObject=e.streams[0];last=-1;quiet(out.play());
+    };
+    my.oniceconnectionstatechange=function(){
+      if(my.iceConnectionState==='failed')state('Nie udało się połączyć. Sprawdź, czy telefon i telewizor są w tej samej sieci domowej.');
+    };
+    my.setRemoteDescription(new RTCSessionDescription(p.sdp)).then(function(){
+      mine.flush();return my.createAnswer();
+    }).then(function(a){return my.setLocalDescription(a);}).then(function(){
+      if(pc===my)sig.send('ANSWER',src,media(p.connectionId,{sdp:my.localDescription}));
+    }).catch(function(e){if(pc===my)state('Błąd połączenia: '+e.message);});
+  }
+  function frames(){
+    if(out.getVideoPlaybackQuality)return out.getVideoPlaybackQuality().totalVideoFrames;
+    return out.webkitDecodedFrameCount||out.currentTime;
+  }
+  // Zamrożony obraz jest groźny przy jeździe, więc ostrzeżenie pojawia się po niecałej sekundzie.
+  setInterval(function(){
+    var now=Date.now(),f=frames();
+    if(f!==last&&out.srcObject&&out.videoWidth){last=f;lastAt=now;if(!live){live=true;show('pair',false);poke();}}
+    var idle=now-lastAt;
+    show('warn',live&&idle>800);
+    if(live&&idle>15000){live=false;show('warn',false);show('pair',true);show('tvbar',false);state('Czekam na telefon');}
+  },200);
+  setInterval(function(){
+    if(!live||!pc||$('stats').classList.contains('hide'))return;
+    var my=pc;
+    my.getStats().then(function(rep){
+      var v=null,rtt=null;
+      rep.forEach(function(s){
+        if(s.type==='inbound-rtp'&&(s.kind==='video'||s.mediaType==='video'))v=s;
+        if(s.type==='candidate-pair'&&s.nominated&&s.currentRoundTripTime!=null)rtt=s.currentRoundTripTime*1000;
+      });
+      var t=[out.videoWidth+'×'+out.videoHeight];
+      if(v&&prev&&v.timestamp>prev.timestamp){
+        var dt=(v.timestamp-prev.timestamp)/1000;
+        if(v.framesDecoded!=null)t.push(Math.round((v.framesDecoded-prev.framesDecoded)/dt)+' kl./s');
+        if(v.bytesReceived!=null)t.push(((v.bytesReceived-prev.bytesReceived)*8/dt/1e6).toFixed(1)+' Mb/s');
+        var n=v.jitterBufferEmittedCount-prev.jitterBufferEmittedCount;
+        if(n>0)t.push('bufor '+Math.round((v.jitterBufferDelay-prev.jitterBufferDelay)/n*1000)+' ms');
+      }
+      if(rtt!==null)t.push('sieć '+Math.round(rtt/2)+' ms');
+      prev=v;$('stats').textContent=t.join('  ·  ');
+    }).catch(function(){});
+  },1000);
+  var hideT;
+  function poke(){if(!live)return;show('tvbar',true);clearTimeout(hideT);hideT=setTimeout(function(){show('tvbar',false);},5000);}
+  ['mousemove','click','keydown','touchstart'].forEach(function(n){document.addEventListener(n,poke);});
+  $('bstat').onclick=function(){$('stats').textContent='Mierzę…';$('stats').classList.toggle('hide');};
+  $('brot').onclick=function(){out.classList.toggle('rot');};
+  $('bfull').onclick=function(){
+    var d=document,e=d.documentElement;
+    if(d.fullscreenElement||d.webkitFullscreenElement)quiet((d.exitFullscreen||d.webkitExitFullscreen).call(d));
+    else quiet((e.requestFullscreen||e.webkitRequestFullscreen).call(e));
+  };
+  connect(false);
+}
+
+// ================= TELEFON =================
+function cam(code){
+  show('start',true);
+  var stream=null,facing='environment',sig=null,pc=null,ice,sid=null,sender=null,dst,retry,lost,lock=null,running=false;
+  $('num').value=code||load('autko-last')||'';
+  function err(t){$('err').textContent=t;}
+  function state(t,ok){$('cst').textContent=t;$('cst').className=ok?'ok':'';}
+  function camErr(e){
+    return e.name==='NotAllowedError'?'Przeglądarka nie ma zgody na kamerę. Kliknij ikonę obok adresu strony, wejdź w Uprawnienia i zezwól na kamerę.':
+      e.name==='NotReadableError'?'Kamera jest zajęta przez inną aplikację. Zamknij ją i spróbuj ponownie.':
+      e.name==='NotFoundError'?'Nie znalazłem kamery w tym urządzeniu.':'Nie udało się włączyć kamery: '+e.message;
+  }
+  function openCam(){
+    if(stream)stream.getTracks().forEach(function(t){t.onended=null;t.stop();});
+    var h=+$('qual').value,w=h===480?854:h*16/9;
+    return navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:facing,width:{ideal:w},height:{ideal:h},frameRate:{ideal:30}}}).then(function(s){
+      if(!running){s.getTracks().forEach(function(t){t.stop();});return;}
+      stream=s;$('self').srcObject=s;
+      var t=s.getVideoTracks()[0];
+      try{t.contentHint='motion';}catch(x){}
+      t.onended=function(){if(running)reopen();};
+      if(sender)return sender.replaceTrack(t).then(tune);
+    });
+  }
+  function reopen(){return openCam().catch(function(e){state(camErr(e));});}
+  // Przy słabym Wi-Fi ma spadać ostrość, a nie płynność.
+  function tune(){
+    if(!sender||!sender.getParameters)return;
+    try{
+      var p=sender.getParameters(),h=+$('qual').value;
+      p.degradationPreference='maintain-framerate';
+      if(p.encodings&&p.encodings[0]){p.encodings[0].maxBitrate=h===480?1500000:h===720?3500000:7000000;p.encodings[0].networkPriority='high';}
+      quiet(sender.setParameters(p));
+    }catch(x){}
+  }
+  function drop(){
+    clearTimeout(retry);clearTimeout(lost);lost=null;
+    if(pc){pc.onicecandidate=pc.oniceconnectionstatechange=null;pc.close();}
+    pc=null;sender=null;
+  }
+  function call(){
+    drop();
+    if(!running||!stream)return;
+    if(!sig.ready){retry=setTimeout(call,1000);return;}
+    var my=pc=new RTCPeerConnection(ICE),id=sid='mc_'+digits(12);
+    ice=Ice(my);
+    sender=my.addTrack(stream.getVideoTracks()[0],stream);
+    if($('codec').value&&window.RTCRtpReceiver&&RTCRtpReceiver.getCapabilities){
+      try{
+        var all=RTCRtpReceiver.getCapabilities('video').codecs,is=function(c){return /h264/i.test(c.mimeType);};
+        my.getTransceivers()[0].setCodecPreferences(all.filter(is).concat(all.filter(function(c){return !is(c);})));
+      }catch(x){}
+    }
+    my.onicecandidate=function(e){if(e.candidate)sig.send('CANDIDATE',dst,media(id,{candidate:e.candidate}));};
+    my.oniceconnectionstatechange=function(){
+      var s=my.iceConnectionState;
+      if(s==='connected'||s==='completed'){clearTimeout(retry);clearTimeout(lost);lost=null;tune();state('Obraz idzie na telewizor',true);}
+      else if(s==='failed'){state('Połączenie zerwane, łączę ponownie…');call();}
+      else if(s==='disconnected'&&!lost){state('Słaby zasięg, łączę ponownie…');lost=setTimeout(call,2500);}
+    };
+    my.createOffer().then(function(o){return my.setLocalDescription(o);}).then(function(){
+      if(pc===my)sig.send('OFFER',dst,media(id,{sdp:my.localDescription}));
+    }).catch(function(e){state('Błąd połączenia: '+e.message);});
+    retry=setTimeout(call,10000);
+  }
+  function msg(m){
+    var p=m.payload||{};
+    if(m.type==='EXPIRE'){if(pc&&!pc.remoteDescription)state('Nie widzę telewizora o tym kodzie. Sprawdź, czy strona jest na nim otwarta.');return;}
+    if(p.connectionId==='mc_hello'){if(m.src===dst&&running)call();return;}
+    if(p.connectionId!==sid||!pc)return;
+    if(m.type==='ANSWER'&&pc.signalingState==='have-local-offer'){
+      var i=ice;quiet(pc.setRemoteDescription(new RTCSessionDescription(p.sdp)).then(i.flush));
+    }else if(m.type==='CANDIDATE'&&p.candidate)ice.add(p.candidate);
+  }
+  function awake(){
+    if(navigator.wakeLock&&running)navigator.wakeLock.request('screen').then(function(l){lock=l;}).catch(function(){});
+  }
+  $('go').onclick=function(){
+    var c=$('num').value.replace(/\D/g,'');
+    if(c.length!==6){err('Kod ma 6 cyfr.');$('num').focus();return;}
+    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){err('Ta przeglądarka nie da dostępu do kamery. Otwórz stronę w Chrome, pod adresem zaczynającym się od https.');return;}
+    err('');running=true;$('go').disabled=true;
+    openCam().then(function(){
+      $('go').disabled=false;save('autko-last',c);dst=PREFIX+c;
+      show('start',false);show('live',true);state('Szukam telewizora…');awake();
+      sig=Signal('autko-cam-'+digits(16),digits(16),{open:function(){},down:function(){
+        if(!pc||!/connected|completed/.test(pc.iceConnectionState))state('Brak połączenia z internetem. Próbuję ponownie…');
+      },msg:msg});
+      call();
+    }).catch(function(e){running=false;$('go').disabled=false;err(camErr(e));});
+  };
+  $('stop').onclick=function(){
+    running=false;drop();sig.close();
+    if(stream)stream.getTracks().forEach(function(t){t.onended=null;t.stop();});
+    stream=null;if(lock)quiet(lock.release());
+    show('live',false);show('start',true);
+  };
+  $('flip').onclick=function(){facing=facing==='user'?'environment':'user';reopen();};
+  $('qual').onchange=reopen;
+  $('codec').onchange=call;
+  $('bdim').onclick=function(){show('dim',true);var e=document.documentElement;if(e.requestFullscreen)quiet(e.requestFullscreen());};
+  $('dim').onclick=function(){show('dim',false);if(document.fullscreenElement)quiet(document.exitFullscreen());};
+  document.addEventListener('visibilitychange',function(){
+    if(document.visibilityState!=='visible'||!running)return;
+    awake();
+    var t=stream&&stream.getVideoTracks()[0];
+    if(!t||t.readyState==='ended')reopen();
+  });
+}
+
+var hash=location.hash.slice(1);
+window.addEventListener('hashchange',function(){location.reload();});
+if(/^\d{6}$/.test(hash))cam(hash);
+else if(hash==='tv'||/SMART-TV|SmartTV|Tizen/i.test(navigator.userAgent))tv();
+else cam('');
+})();
+</script>
+</body>
+</html>
