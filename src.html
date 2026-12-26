@@ -18,7 +18,9 @@ a{color:#ff9a63}
 
 /* telewizor */
 #tv video{position:fixed;top:0;left:0;width:100%;height:100%;object-fit:contain;background:#000}
-#tv video.rot{transform:rotate(180deg)}
+#tv video.r180{transform:rotate(180deg)}
+#tv video.r90,#tv video.r270{width:100vh;height:100vw;top:50%;left:50%;transform:translate(-50%,-50%) rotate(90deg)}
+#tv video.r270{transform:translate(-50%,-50%) rotate(270deg)}
 #pair{position:fixed;top:0;left:0;width:100%;height:100%;background:#14181c;display:flex;align-items:center;justify-content:center;padding:4vw}
 #pair .txt{flex:1;max-width:46vw;margin-right:5vw}
 #pair h1{font-size:4vw;line-height:1.15;margin:0 0 2vw}
@@ -98,6 +100,7 @@ a{color:#ff9a63}
       <option value="">Kodek: auto</option>
       <option value="h264">Kodek: H.264</option>
     </select>
+    <button id="crot">Obróć obraz</button>
     <button id="flip">Zmień kamerę</button>
     <button id="bdim">Wygaś ekran</button>
     <button id="stop">Zakończ</button>
@@ -173,7 +176,8 @@ function tv(){
     $('tvstate').textContent=navigator.userAgent;
     return;
   }
-  var sig,pc=null,ice,sid=null,early={},live=false,last=-1,lastAt=0,prev=null,hello=false,d={},okAt=0;
+  var sig,pc=null,ice,sid=null,early={},live=false,last=-1,lastAt=0,prev=null,hello=false,d={},okAt=0,tvRot=0,camRot=0;
+  function turn(){out.className='r'+(tvRot+camRot)%360;}
   function cand(list,c){
     var m=/^candidate:\S+ \d (\S+) \d+ (\S+) \d+ typ (\S+)/i.exec(c.candidate||'');
     if(!m)return;
@@ -224,6 +228,13 @@ function tv(){
     (early[sid]||[]).forEach(function(c){cand(d.cam,c);mine.add(c);});early={};
     state('Telefon znaleziony, łączę…');
     my.onicecandidate=function(e){if(e.candidate)cand(d.tv,e.candidate);if(e.candidate)sig.send('CANDIDATE',src,media(p.connectionId,{candidate:e.candidate}));};
+    // telefon mówi, o ile obrócić obraz
+    my.ondatachannel=function(e){
+      e.channel.onmessage=function(m){
+        var o;try{o=JSON.parse(m.data);}catch(x){return;}
+        if(pc===my&&[0,90,180,270].indexOf(o.rot)>=0){camRot=o.rot;turn();}
+      };
+    };
     my.ontrack=function(e){
       var r=e.receiver;
       // najmniejszy możliwy bufor odtwarzania
@@ -290,7 +301,7 @@ function tv(){
   function poke(){if(!live)return;show('tvbar',true);clearTimeout(hideT);hideT=setTimeout(function(){show('tvbar',false);},5000);}
   ['mousemove','click','keydown','touchstart'].forEach(function(n){document.addEventListener(n,poke);});
   $('bstat').onclick=function(){$('stats').textContent='Mierzę…';$('stats').classList.toggle('hide');};
-  $('brot').onclick=function(){out.classList.toggle('rot');};
+  $('brot').onclick=function(){tvRot=(tvRot+90)%360;turn();};
   $('bfull').onclick=function(){
     var d=document,e=d.documentElement;
     if(d.fullscreenElement||d.webkitFullscreenElement)quiet((d.exitFullscreen||d.webkitExitFullscreen).call(d));
@@ -302,7 +313,8 @@ function tv(){
 // ================= TELEFON =================
 function cam(code){
   show('start',true);
-  var stream=null,facing='environment',sig=null,pc=null,ice,sid=null,sender=null,dst,retry,lost,lock=null,running=false,alt=false,fails=0;
+  var stream=null,facing='environment',sig=null,pc=null,ice,sid=null,sender=null,dst,retry,lost,lock=null,running=false,alt=false,fails=0,chan=null,rot=0;
+  function sendRot(){if(chan&&chan.readyState==='open')chan.send(JSON.stringify({rot:rot}));}
   $('num').value=code||load('autko-last')||'';
   function err(t){$('err').textContent=t;}
   function state(t,ok){$('cst').textContent=t;$('cst').className=ok?'ok':'';}
@@ -339,7 +351,7 @@ function cam(code){
   function drop(){
     clearTimeout(retry);clearTimeout(lost);lost=null;
     if(pc){pc.onicecandidate=pc.oniceconnectionstatechange=null;pc.close();}
-    pc=null;sender=null;
+    pc=null;sender=null;chan=null;
   }
   function call(){
     drop();
@@ -348,6 +360,7 @@ function cam(code){
     var my=pc=new RTCPeerConnection(ICE),id=sid='mc_'+digits(12);
     ice=Ice(my);
     sender=my.addTrack(stream.getVideoTracks()[0],stream);
+    chan=my.createDataChannel('ctl');chan.onopen=sendRot;
     if(($('codec').value||alt)&&window.RTCRtpReceiver&&RTCRtpReceiver.getCapabilities){
       try{
         var all=RTCRtpReceiver.getCapabilities('video').codecs,is=function(c){return /h264/i.test(c.mimeType);};
@@ -402,6 +415,7 @@ function cam(code){
     stream=null;if(lock)quiet(lock.release());
     show('live',false);show('start',true);
   };
+  $('crot').onclick=function(){rot=(rot+90)%360;sendRot();};
   $('flip').onclick=function(){facing=facing==='user'?'environment':'user';reopen();};
   $('qual').onchange=reopen;
   $('codec').onchange=call;
