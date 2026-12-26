@@ -27,6 +27,7 @@ a{color:#ff9a63}
 #qr{background:#fff;width:27vw;height:27vw;padding:1.6vw;border-radius:1vw}
 #qr svg{display:block;width:100%;height:100%}
 #tvstate{color:#f3f5f6!important}
+#diag{font-size:1.3vw!important;color:#93a0a9!important;word-break:break-word}
 #warn{position:fixed;left:0;right:0;top:0;padding:1.2vw;background:#d92b2b;color:#fff;font-size:2.2vw;font-weight:700;text-align:center}
 #tvbar{position:fixed;right:2vw;bottom:2vw}
 #tvbar button{font-size:1.5vw;margin-left:.8vw;background:rgba(43,51,58,.9)}
@@ -63,6 +64,7 @@ a{color:#ff9a63}
       <p>Albo otwórz na nim tę samą stronę i wpisz:</p>
       <div id="code">------</div>
       <p id="tvstate">Łączę z serwerem parowania…</p>
+      <p id="diag"></p>
     </div>
     <div id="qr"></div>
   </div>
@@ -171,7 +173,19 @@ function tv(){
     $('tvstate').textContent=navigator.userAgent;
     return;
   }
-  var sig,pc=null,ice,sid=null,early={},live=false,last=-1,lastAt=0,prev=null,hello=false;
+  var sig,pc=null,ice,sid=null,early={},live=false,last=-1,lastAt=0,prev=null,hello=false,d={},okAt=0;
+  function cand(list,c){
+    var m=/^candidate:\S+ \d (\S+) \d+ (\S+) \d+ typ (\S+)/i.exec(c.candidate||'');
+    if(!m)return;
+    var t=m[3]==='host'?(/\.local$/.test(m[2])?'ukryty':m[2]):m[3];
+    if(m[1].toLowerCase()==='tcp')return;
+    if(list.indexOf(t)<0)list.push(t);
+  }
+  // Jedna linijka do sfotografowania, gdy coś nie działa.
+  function diag(){
+    if(!pc)return;
+    $('diag').textContent='Próba '+d.n+' · ICE '+pc.iceConnectionState+' · telefon ['+d.cam.join(', ')+'] · TV ['+d.tv.join(', ')+'] · kodek '+d.codec+' · wideo '+out.readyState+(d.err?' · '+d.err:'')+' · '+((/Chrome\/\d+/.exec(navigator.userAgent)||['?'])[0]);
+  }
   function state(t){$('tvstate').textContent=t;}
   function connect(fresh){
     var code=load('autko-code'),token=load('autko-token');
@@ -195,7 +209,7 @@ function tv(){
         if(m.type==='OFFER')offer(m.src,p);
         else if(m.type==='CANDIDATE'){
           if(!p.candidate)return;
-          if(p.connectionId===sid&&ice)ice.add(p.candidate);
+          if(p.connectionId===sid&&ice){cand(d.cam,p.candidate);ice.add(p.candidate);}
           else (early[p.connectionId]=early[p.connectionId]||[]).push(p.candidate);
         }
       }
@@ -206,24 +220,35 @@ function tv(){
     if(pc){pc.onicecandidate=pc.ontrack=pc.oniceconnectionstatechange=null;pc.close();}
     var my=pc=new RTCPeerConnection(ICE),mine=ice=Ice(my);
     sid=p.connectionId;prev=null;save('autko-cam',src);
-    (early[sid]||[]).forEach(mine.add);early={};
+    d={n:(d.n||0)+1,cam:[],tv:[],codec:'?',err:''};okAt=0;
+    (early[sid]||[]).forEach(function(c){cand(d.cam,c);mine.add(c);});early={};
     state('Telefon znaleziony, łączę…');
-    my.onicecandidate=function(e){if(e.candidate)sig.send('CANDIDATE',src,media(p.connectionId,{candidate:e.candidate}));};
+    my.onicecandidate=function(e){if(e.candidate)cand(d.tv,e.candidate);if(e.candidate)sig.send('CANDIDATE',src,media(p.connectionId,{candidate:e.candidate}));};
     my.ontrack=function(e){
       var r=e.receiver;
       // najmniejszy możliwy bufor odtwarzania
       try{if('playoutDelayHint' in r)r.playoutDelayHint=0;}catch(x){}
       try{if('jitterBufferTarget' in r)r.jitterBufferTarget=0;}catch(x){}
-      out.srcObject=e.streams[0];last=-1;quiet(out.play());
+      out.srcObject=e.streams[0];last=-1;
+      var pl=out.play();if(pl&&pl.catch)pl.catch(function(x){if(pc===my&&x.name!=='AbortError')d.err=x.name;});
     };
     my.oniceconnectionstatechange=function(){
-      if(my.iceConnectionState==='failed')state('Nie udało się połączyć. Sprawdź, czy telefon i telewizor są w tej samej sieci domowej.');
+      var s=my.iceConnectionState;
+      if(s==='connected'||s==='completed'){
+        if(!okAt)okAt=Date.now();
+        if(!live)state('Połączono, czekam na pierwszą klatkę…');
+      }else if(s==='failed')state('Nie udało się połączyć. Sprawdź, czy telefon i telewizor są w tej samej sieci domowej.');
     };
     my.setRemoteDescription(new RTCSessionDescription(p.sdp)).then(function(){
       mine.flush();return my.createAnswer();
     }).then(function(a){return my.setLocalDescription(a);}).then(function(){
-      if(pc===my)sig.send('ANSWER',src,media(p.connectionId,{sdp:my.localDescription}));
-    }).catch(function(e){if(pc===my)state('Błąd połączenia: '+e.message);});
+      if(pc!==my)return;
+      var a=my.localDescription.sdp,m=/m=video (\d+) \S+ (\d+)/.exec(a),c=m&&new RegExp('a=rtpmap:'+m[2]+' ([^/\\s]+)').exec(a);
+      d.codec=!m||m[1]==='0'?'odrzucony':c?c[1]:'?';
+      sig.send('ANSWER',src,media(p.connectionId,{sdp:my.localDescription}));
+    })
+    .catch(function(e){if(pc===my){d.err=e.message;state('Błąd połączenia: '+e.message);}});
+    my.camId=src;
   }
   function frames(){
     if(out.getVideoPlaybackQuality)return out.getVideoPlaybackQuality().totalVideoFrames;
@@ -233,6 +258,9 @@ function tv(){
   setInterval(function(){
     var now=Date.now(),f=frames();
     if(f!==last&&out.srcObject&&out.videoWidth){last=f;lastAt=now;if(!live){live=true;show('pair',false);poke();}}
+    if(!live)diag();
+    // Połączenie jest, a obrazu nie ma: telewizor pewnie nie dekoduje tego kodeka, więc prosimy telefon o inny.
+    if(!live&&okAt&&now-okAt>6000&&pc){okAt=0;d.err='brak klatek';sig.send('CANDIDATE',pc.camId,media('mc_codec',{candidate:{candidate:'',sdpMid:'0',sdpMLineIndex:0}}));}
     var idle=now-lastAt;
     show('warn',live&&idle>800);
     if(live&&idle>15000){live=false;show('warn',false);show('pair',true);show('tvbar',false);state('Czekam na telefon');}
@@ -274,7 +302,7 @@ function tv(){
 // ================= TELEFON =================
 function cam(code){
   show('start',true);
-  var stream=null,facing='environment',sig=null,pc=null,ice,sid=null,sender=null,dst,retry,lost,lock=null,running=false;
+  var stream=null,facing='environment',sig=null,pc=null,ice,sid=null,sender=null,dst,retry,lost,lock=null,running=false,alt=false;
   $('num').value=code||load('autko-last')||'';
   function err(t){$('err').textContent=t;}
   function state(t,ok){$('cst').textContent=t;$('cst').className=ok?'ok':'';}
@@ -318,7 +346,7 @@ function cam(code){
     var my=pc=new RTCPeerConnection(ICE),id=sid='mc_'+digits(12);
     ice=Ice(my);
     sender=my.addTrack(stream.getVideoTracks()[0],stream);
-    if($('codec').value&&window.RTCRtpReceiver&&RTCRtpReceiver.getCapabilities){
+    if(($('codec').value||alt)&&window.RTCRtpReceiver&&RTCRtpReceiver.getCapabilities){
       try{
         var all=RTCRtpReceiver.getCapabilities('video').codecs,is=function(c){return /h264/i.test(c.mimeType);};
         my.getTransceivers()[0].setCodecPreferences(all.filter(is).concat(all.filter(function(c){return !is(c);})));
@@ -328,20 +356,24 @@ function cam(code){
     my.oniceconnectionstatechange=function(){
       var s=my.iceConnectionState;
       if(s==='connected'||s==='completed'){clearTimeout(retry);clearTimeout(lost);lost=null;tune();state('Obraz idzie na telewizor',true);}
-      else if(s==='failed'){state('Połączenie zerwane, łączę ponownie…');call();}
+      else if(s==='failed'){state('Nie udało się połączyć z telewizorem, próbuję ponownie…');retry=setTimeout(call,1000);}
       else if(s==='disconnected'&&!lost){state('Słaby zasięg, łączę ponownie…');lost=setTimeout(call,2500);}
     };
     my.createOffer().then(function(o){return my.setLocalDescription(o);}).then(function(){
       if(pc===my)sig.send('OFFER',dst,media(id,{sdp:my.localDescription}));
     }).catch(function(e){state('Błąd połączenia: '+e.message);});
-    retry=setTimeout(call,10000);
+    // co druga nieudana próba idzie z innym kodekiem
+    retry=setTimeout(function(){if(my.remoteDescription)alt=!alt;call();},20000);
   }
   function msg(m){
     var p=m.payload||{};
     if(m.type==='EXPIRE'){if(pc&&!pc.remoteDescription)state('Nie widzę telewizora o tym kodzie. Sprawdź, czy strona jest na nim otwarta.');return;}
     if(p.connectionId==='mc_hello'){if(m.src===dst&&running)call();return;}
+    if(p.connectionId==='mc_codec'){if(m.src===dst&&running){alt=!alt;state('Telewizor nie pokazał obrazu, próbuję z innym kodekiem…');call();}return;}
     if(p.connectionId!==sid||!pc)return;
     if(m.type==='ANSWER'&&pc.signalingState==='have-local-offer'){
+      state('Telewizor odpowiedział, łączę…');
+      if(/m=video 0 /.test(p.sdp.sdp)){alt=!alt;state('Telewizor odrzucił kodek, próbuję z innym…');clearTimeout(retry);retry=setTimeout(call,1000);return;}
       var i=ice;quiet(pc.setRemoteDescription(new RTCSessionDescription(p.sdp)).then(i.flush));
     }else if(m.type==='CANDIDATE'&&p.candidate)ice.add(p.candidate);
   }
