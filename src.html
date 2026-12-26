@@ -166,7 +166,12 @@ function Ice(pc){
 }
 
 // ================= TELEWIZOR =================
-function tv(){
+function tv(fixed){
+  // Stały kod z adresu (#tv123456) zostaje w tej przeglądarce na później.
+  if(fixed){
+    if(load('autko-code')!==fixed){save('autko-code',fixed);save('autko-token',digits(16));}
+    save('autko-fixed','1');
+  }else fixed=load('autko-fixed');
   show('tv',true);
   var out=$('out');
   if(!window.RTCPeerConnection||!window.WebSocket){
@@ -207,7 +212,11 @@ function tv(){
         if(cam&&!pc&&!hello){hello=true;sig.send('CANDIDATE',cam,media('mc_hello',{candidate:{candidate:'',sdpMid:'0',sdpMLineIndex:0}}));}
       },
       down:function(){state('Brak połączenia z serwerem parowania. Próbuję ponownie…');},
-      taken:function(){connect(true);},
+      taken:function(){
+        if(!fixed)return connect(true);
+        state('Podgląd z tym kodem jest już otwarty na innym ekranie. Zamknij go tam, a połączę się sam.');
+        setTimeout(function(){connect(false);},5000);
+      },
       msg:function(m){
         var p=m.payload||{};
         if(m.type==='OFFER')offer(m.src,p);
@@ -432,7 +441,8 @@ function cam(code){
 var hash=location.hash.slice(1);
 window.addEventListener('hashchange',function(){location.reload();});
 if(/^\d{6}$/.test(hash))cam(hash);
-else if(hash==='tv'||/SMART-TV|SmartTV|Tizen/i.test(navigator.userAgent))tv();
+else if(/^tv\d{6}$/.test(hash))tv(hash.slice(2));
+else if(hash==='tv'||/SMART-TV|SmartTV|Tizen/i.test(navigator.userAgent))tv('');
 else cam('');
 })();
 </script>
